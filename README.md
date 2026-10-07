@@ -422,8 +422,9 @@ Two behaviours worth knowing, both learned the hard way:
   shows green instead of red until you add a regex to `patterns.js`.
 - Codex approval → red is inferred from the event naming convention; every other
   Codex path is verified against real session logs.
-- The stale-busy fallback can show green early during long silent thinking. It
-  self-corrects on the next event.
+- A quiet busy session stays yellow and is dimmed after `quietAfterMs`
+  (default 90 seconds). Silence never promotes it to green. After `idleTtlMs`
+  (default 30 minutes) without an update, it is dropped instead.
 - Electron is a ~140 MB download. `--browser` avoids it entirely.
 
 ---

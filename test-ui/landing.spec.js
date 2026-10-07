@@ -95,7 +95,7 @@ test('an explicit light choice beats a dark system preference', async ({ page })
 });
 
 test('the page never scrolls sideways, at any width', async ({ page }) => {
-  for (const width of [360, 768, 1280]) {
+  for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(PAGE);
     const overflow = await page.evaluate(() =>
@@ -148,4 +148,73 @@ test('the status pill carries a dot, the agent and its status', async ({ page })
   await expect(page.locator('.pill .who')).toHaveText('claude');
   await expect(page.locator('.pill .dot')).toBeVisible();
   await expect(page.locator('.pill .what')).not.toBeEmpty();
+});
+
+
+test('manual states change the lamp, explanation and pressed control together', async ({ page }) => {
+  await page.goto(PAGE);
+  for (const [state, color, title] of [['waiting','red','Waiting. Your turn to respond.'],['idle','green','Done. The turn has finished.'],['busy','amber','Working. Go do your thing.']]) {
+    await page.locator(`.state-controls button[data-state="${state}"]`).click();
+    await expect(page.locator('#demo')).toHaveAttribute('data-state',state);
+    await expect(page.locator('.lamp.on')).toHaveAttribute('data-c',color);
+    await expect(page.locator('#demo-title')).toHaveText(title);
+    await expect(page.locator(`.state-controls button[data-state="${state}"]`)).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('.state-controls button[aria-pressed="true"]')).toHaveCount(1);
+  }
+});
+
+test('a played task holds red until the person continues', async ({ page }) => {
+  await page.goto(PAGE);
+  await page.getByRole('button',{name:'Play a task'}).click();
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','waiting');
+  await expect(page.getByRole('button',{name:'Allow & continue'})).toBeVisible();
+  // Give the old auto-loop enough time to fail this invariant.
+  await page.waitForTimeout(4300);
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','waiting');
+  await page.getByRole('button',{name:'Allow & continue'}).click();
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','busy');
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','idle');
+});
+
+test('pause prevents a pending task transition', async ({ page }) => {
+  await page.goto(PAGE);
+  await page.getByRole('button',{name:'Play a task'}).click();
+  await page.getByRole('button',{name:'Pause demo'}).click();
+  await page.waitForTimeout(2200);
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','busy');
+  await expect(page.getByRole('button',{name:'Play a task'})).toBeVisible();
+});
+
+test('reduced motion uses a deliberate step and keyboard controls work', async ({ page }) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(PAGE);
+  await page.getByRole('button',{name:'Play a task'}).click();
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','waiting');
+  await page.locator('.state-controls button[data-state="idle"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#demo')).toHaveAttribute('data-state','idle');
+});
+
+test('install commands copy exactly, with feedback', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.goto(PAGE);
+  await page.getByRole('button',{name:'Copy install commands'}).click();
+  await expect(page.locator('#copy-status')).toHaveText('Commands copied.');
+  expect((await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n')).toBe('npm install -g signalhead\nsig setup\nsig start');
+});
+
+test('clipboard refusal shows useful fallback instructions', async ({ page }) => {
+  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:()=>Promise.reject(new Error('denied'))}}));
+  await page.goto(PAGE);
+  await page.getByRole('button',{name:'Copy install commands'}).click();
+  await expect(page.locator('#copy-status')).toHaveText('Clipboard unavailable. Select and copy the commands above.');
+});
+
+test('all local images load and in-page links target existing sections', async ({ page }) => {
+  await page.goto(PAGE);
+  await page.locator('.product-shot').scrollIntoViewIfNeeded();
+  const images=await page.locator('img').evaluateAll(imgs=>imgs.map(i=>({src:i.getAttribute('src'),ok:i.complete&&i.naturalWidth>0})));
+  expect(images.every(i=>i.ok),JSON.stringify(images)).toBe(true);
+  const ids=await page.locator('a[href^="#"]').evaluateAll(links=>links.map(l=>({href:l.getAttribute('href'),ok:!!document.getElementById(l.hash.slice(1))})));
+  expect(ids.every(i=>i.ok)).toBe(true);
 });
